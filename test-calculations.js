@@ -157,6 +157,10 @@ assertEqual(computeLostTime('20190501', '20200430'), { years: 1, months: 0, days
 assertEqual(computeLostTimeDayToDay('20150210', '20150316'), { years: 0, months: 1, days: 5 }, 'Day-to-day basis 35 days converts to 0y 1m 5d');
 assertEqual(selectLostTime('20150210', '20150316', true), { lost: { years: 0, months: 1, days: 5 }, basis: 'day-to-day' }, 'Made good picks the day-to-day basis when smaller');
 assertEqual(selectLostTime('20150210', '20150316', false), { lost: { years: 0, months: 1, days: 7 }, basis: '30-day' }, 'Not made good stays on the 30-day basis');
+// Spans that cross a US daylight-saving change must still count whole calendar days.
+assertEqual(calculateDays('20150307', '20150309'), 3, 'Day count across spring DST change (Mar 8, 2015) is 3');
+assertEqual(calculateDays('20151031', '20151102'), 3, 'Day count across fall DST change (Nov 1, 2015) is 3');
+assertEqual(calculateDays('20240101', '20241231'), 366, 'Day count over a full leap year is 366');
 assertEqual(selectLostTime('20200330', '20200401', true), { lost: { years: 0, months: 0, days: 2 }, basis: '30-day' }, 'FMR illustration: Mar 30 to Apr 1 is 2 days on the 30-day basis, 3 day-to-day, keep 2');
 
 // ---------- 5. subtractServiceFromDate (pure 30-day math) ----------
