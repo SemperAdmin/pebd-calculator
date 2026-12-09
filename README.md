@@ -29,8 +29,8 @@ Results are a reference. Verify them against official records (DD Form 4, DD For
 
 - Calculations run in your browser. The calculator does not send what you enter anywhere.
 - Two features leave the browser only when you choose them: **Email MMPB-21 Package** opens your own mail program with the results filled in, and sending is up to you; **Feedback** opens an external form that needs a .mil network.
-- The browser stores only your terms acknowledgement and theme choice. No analytics or cookies.
-- The Content Security Policy blocks connections, scripts, fonts and images from other sites.
+- The browser stores only your terms and consent acknowledgements and theme choice (local storage). No calculation data or EDIPI is stored. No analytics or cookies.
+- The Content Security Policy (set on both pages) blocks connections, scripts, fonts and images from other sites. The only third-party code, the SheetJS spreadsheet writer, is vendored locally; nothing loads from a CDN.
 - CUI markings on output are a reminder for the user. This site is not an authorized system for CUI or PII; do not enter such information unless your command has approved this use.
 - The hosting platforms (cloud.gov and GitHub Pages) keep standard web server access logs, such as IP address, time, requested page and browser type, for operations and security. Semper Admin does not add tracking of its own.
 
