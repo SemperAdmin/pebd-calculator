@@ -887,9 +887,9 @@ console.log('\n[14] Test handoff cases T1 to T15');
     const offWarn = (ticked) => {
         const per = [P(RMC, '20040601', '20080531')];
         const loss = [LOSS('Unauthorized Absence (Other)', '20150303', '20150312', ticked)];
-        const r = computePEBD('20100601', 'Officer', per, loss);
+        const r = computePEBD('20100601', OFF, per, loss);
         const tl = loss.map((t, k) => Object.assign({}, t, r.lossResults[k]));
-        return buildRecordWarnings({ calculatedPEBD: r.calculatedPEBD, pathwayType: 'Officer', periodDetails: per.map((p, k) => Object.assign({ period: k + 1, creditable: true }, p)), timeLossDetails: tl, numPeriods: r.numPeriods })
+        return buildRecordWarnings({ calculatedPEBD: r.calculatedPEBD, pathwayType: OFF, periodDetails: per.map((p, k) => Object.assign({ period: k + 1, creditable: true }, p)), timeLossDetails: tl, numPeriods: r.numPeriods })
             .some(w => /PAA 04-25 para 5 item 12/.test(w));
     };
     assertEqual(offWarn(false), true, 'officer loss deducted without Officer Time raises the para 5 item 12 warning');
