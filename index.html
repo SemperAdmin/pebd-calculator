@@ -2185,15 +2185,29 @@
             const difference = { years: endTotals.years - beginTotals.years, months: endTotals.months - beginTotals.months, days: endTotals.days - beginTotals.days };
             const inclusiveAdjusted = { years: difference.years, months: difference.months, days: difference.days + beginningDates.length };
             const afterTimeLoss = { years: inclusiveAdjusted.years - timeLossTotals.years, months: inclusiveAdjusted.months - timeLossTotals.months, days: inclusiveAdjusted.days - timeLossTotals.days };
-            const normalized = beginningDates.length ? normalizeYMD(afterTimeLoss) : { years: 0, months: 0, days: 0 };
-            return { beginTotals, endTotals, difference, inclusiveAdjusted, afterTimeLoss, timeLossTotals, timeLossApplied, lossResults, normalized, numPeriods: beginningDates.length };
+            // Net service on the 30-day, 12-month basis. With no prior periods, or a loss larger
+            // than the prior service, the net is negative: net creditable service floors at zero and
+            // the remainder is carried onto the PEBD, moving it later. DODFMR 2.4.1.4: "When an
+            // enlisted person returns to duty after a period of lost time, add the number of days
+            // lost time to the member's basic pay date."
+            const netDays = afterTimeLoss.years * 360 + afterTimeLoss.months * 30 + afterTimeLoss.days;
+            const fromDays = t => ({ years: Math.floor(t / 360), months: Math.floor((t % 360) / 30), days: t % 30 });
+            const normalized = netDays > 0 ? fromDays(netDays) : { years: 0, months: 0, days: 0 };
+            const lossCarried = netDays < 0 ? fromDays(-netDays) : { years: 0, months: 0, days: 0 };
+            return { beginTotals, endTotals, difference, inclusiveAdjusted, afterTimeLoss, timeLossTotals, timeLossApplied, lossResults, normalized, lossCarried, numPeriods: beginningDates.length };
+        }
+        // PEBD from a computed service result: subtract net creditable service from the
+        // foundational PEBD, or add lost time carried past zero (DODFMR 2.4.1.4).
+        function pebdFromService(foundationalPEBD, service) {
+            const c = service.lossCarried;
+            if (c && (c.years || c.months || c.days)) return addServiceToDate(foundationalPEBD, c.years, c.months, c.days);
+            const n = service.normalized;
+            return service.numPeriods ? subtractServiceFromDate(foundationalPEBD, n.years, n.months, n.days) : foundationalPEBD;
         }
         // Full computation: creditable service subtracted from the foundational PEBD.
         function computePEBD(foundationalPEBD, pathwayType, periods, timeLosses = [], opts) {
             const service = computeCreditableService(periods, timeLosses, pathwayType, opts);
-            const n = service.normalized;
-            const calculatedPEBD = service.numPeriods ? subtractServiceFromDate(foundationalPEBD, n.years, n.months, n.days) : foundationalPEBD;
-            return Object.assign({ calculatedPEBD }, service);
+            return Object.assign({ calculatedPEBD: pebdFromService(foundationalPEBD, service) }, service);
         }
 
         // Subtract service from date using pure 30-day-month arithmetic (PAA 04-25).
@@ -2224,6 +2238,19 @@
             const lastDay = new Date(y, m, 0).getDate();
             if (d > lastDay) d = lastDay;
 
+            return String(y) + String(m).padStart(2, '0') + String(d).padStart(2, '0');
+        }
+        // Add lost time to a date on the 30-day-month basis (DODFMR 2.4.1.4 example:
+        // 15 07 18 + 00 01 07 = 15 08 25). Same calendar clamp as the subtraction.
+        function addServiceToDate(dateStr, years, months, days) {
+            if (!/^\d{8}$/.test(dateStr)) return dateStr;
+            let y = parseInt(dateStr.substring(0, 4), 10) + years;
+            let m = parseInt(dateStr.substring(4, 6), 10) + months;
+            let d = parseInt(dateStr.substring(6, 8), 10) + days;
+            while (d > 30) { d -= 30; m += 1; }
+            while (m > 12) { m -= 12; y += 1; }
+            const lastDay = new Date(y, m, 0).getDate();
+            if (d > lastDay) d = lastDay;
             return String(y) + String(m).padStart(2, '0') + String(d).padStart(2, '0');
         }
         // --- END PEBD LOGIC ---
@@ -2677,9 +2704,9 @@
                 const timeLossDetails = lossInputs.map((t, k) => Object.assign({}, t, service.lossResults[k] || {})).filter(t => t.lost);
                 let calculatedPEBD = foundationalPEBD;
 
-                if (service.numPeriods > 0 || periodDetails.length > 0) {
+                if (service.numPeriods > 0 || periodDetails.length > 0 || service.timeLossApplied) {
                     const n = service.normalized;
-                    calculatedPEBD = service.numPeriods > 0 ? subtractServiceFromDate(foundationalPEBD, n.years, n.months, n.days) : foundationalPEBD;
+                    calculatedPEBD = pebdFromService(foundationalPEBD, service);
 
                     calculationResult = {
                         foundationalPEBD,
@@ -2696,6 +2723,7 @@
                         timeLossTotals: service.timeLossTotals,
                         timeLossApplied: service.timeLossApplied,
                         normalized: n,
+                        lossCarried: service.lossCarried,
                         numPeriods: service.numPeriods,
                         doeaf,
                         afadbd,
@@ -2716,6 +2744,12 @@
             }
         }
 
+
+        // True when lost time exceeded prior service and was added to the PEBD.
+        function hasLossCarried(data) {
+            const c = data.lossCarried;
+            return !!(c && (c.years || c.months || c.days));
+        }
 
         // Display results
         function displayResults() {
@@ -2766,6 +2800,13 @@
                     <td><strong>${data.normalized.months}</strong></td>
                     <td><strong>${data.normalized.days}</strong></td>
                 </tr>
+                ${hasLossCarried(data) ? `
+                <tr class="lost-time-row">
+                    <td><strong>Lost time added to PEBD (DODFMR 2.4.1.4)</strong></td>
+                    <td>${data.lossCarried.years}</td>
+                    <td>${data.lossCarried.months}</td>
+                    <td>${data.lossCarried.days}</td>
+                </tr>` : ''}
             `;
 
             // Fill analysis table
@@ -2829,7 +2870,7 @@
                 'EPAR - PEBD VERIFICATION REQUEST (MARADMIN 052/26 para 3.a)',
                 'Request the servicing PAC verify my Pay Entry Base Date against the OMPF and the MCTFS D188 remark.',
                 'PEBD of record: ' + (data.pebdOfRecord || 'not entered'),
-                'Reference calculation: PEBD ' + data.calculatedPEBD + ', net creditable service ' + fmtYMD(data.normalized) + ', foundational date ' + data.foundationalPEBD + '.',
+                'Reference calculation: PEBD ' + data.calculatedPEBD + ', net creditable service ' + fmtYMD(data.normalized) + (hasLossCarried(data) ? ', lost time ' + fmtYMD(data.lossCarried) + ' added (DODFMR 2.4.1.4)' : '') + ', foundational date ' + data.foundationalPEBD + '.',
                 'Periods claimed:',
                 ...data.periodDetails.map(p => '  ' + p.period + '. ' + p.serviceType + ' ' + p.startDate + ' to ' + p.endDate + (p.creditable ? '' : ' (not creditable)')),
                 'Key Supporting Documents attached: [list DD Form 4, DD Form 214, NAVMC 763, orders, or statement of service]',
@@ -2964,6 +3005,7 @@
                         <table class="calc-table">
                             <tr><th>Calculated PEBD</th><td style="font-size: 14px; font-weight: bold; color: navy;">${data.calculatedPEBD}</td></tr>
                             <tr><th>Net Creditable Service</th><td>${String(data.normalized.years).padStart(2, '0')} years, ${String(data.normalized.months).padStart(2, '0')} months, ${String(data.normalized.days).padStart(2, '0')} days</td></tr>
+                            ${hasLossCarried(data) ? `<tr><th>Lost Time Added to PEBD (DODFMR 2.4.1.4)</th><td>${fmtYMD(data.lossCarried)}</td></tr>` : ''}
                         </table>
                     </div>
 
@@ -3152,6 +3194,7 @@ ${recordWarningsHTML}
                 'Calculated PEBD: ' + data.calculatedPEBD,
                 'Net Creditable Service: ' + data.normalized.years + ' years, ' + data.normalized.months + ' months, ' + data.normalized.days + ' days',
                 'Total Time Loss (30-day basis): ' + (data.timeLossApplied ? fmtYMD(data.timeLossTotals) : 'none'),
+                ...(hasLossCarried(data) ? ['Lost Time Added to PEBD (DODFMR 2.4.1.4): ' + fmtYMD(data.lossCarried)] : []),
                 '',
                 '--- RECORD CROSS-CHECKS ---',
                 ...(data.recordWarnings.length ? data.recordWarnings.map((w, k) => (k + 1) + '. ' + w) : ['No record warnings.']),
