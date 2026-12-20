@@ -1979,6 +1979,14 @@
                 warnings.push('Lost time made good: computed on the more favorable basis (DoDFMR Vol 7A Ch 1 para 2.4.1.3.2.1). The contract floor in para 2.4.1.3.2.3 is not applied. If net creditable service for that enlistment is below the contract length, use the contract length.');
             }
 
+            // PAA 04-25 para 5 item 12: absences during commissioned or warrant officer service do
+            // not reduce service for basic pay. The form cannot tell commissioned time from prior
+            // enlisted time on its own, so a deducted loss on the Officer pathway is flagged.
+            const officerDeducted = (ctx.timeLossDetails || []).filter(t => t.applied);
+            if (ctx.pathwayType && ctx.pathwayType.includes('Officer') && officerDeducted.length) {
+                warnings.push(`${officerDeducted.length} lost-time period(s) were deducted on the Officer pathway. Absences during commissioned or warrant officer service do not reduce service for basic pay (PAA 04-25 para 5 item 12). If the loss occurred during commissioned service, tick Officer Time? and calculate again. Keep the deduction only for a loss during enlisted service.`);
+            }
+
             // PAA 04-25 para 7.b Rule 2: MCTAP recipient on the Officer pathway.
             const fa = ctx.plcFinancialAssistance || '';
             const officerPath = !!(ctx.pathwayType && ctx.pathwayType.includes('Officer'));
@@ -2179,6 +2187,14 @@
                 return { lost: sel.lost, basis: sel.basis, deductible, applied };
             });
 
+            // A day of service is credited once. Overlapping creditable periods would count the
+            // shared days twice and move the PEBD too early, so stop and have the user enter
+            // the overlap as one period (PAA 04-25 para 6.b step 1, each separate period of service).
+            const overlap = findOverlappingPeriods(periods, pathwayType, opts);
+            if (overlap) {
+                throw new Error(`Service periods ${overlap.a.startDate}-${overlap.a.endDate} and ${overlap.b.startDate}-${overlap.b.endDate} overlap. ` +
+                    'A day of service counts once. Enter the overlapping time as one period, then calculate again.');
+            }
             const sum = arr => arr.reduce((t, d) => ({ years: t.years + d.year, months: t.months + d.month, days: t.days + d.day }), { years: 0, months: 0, days: 0 });
             const beginTotals = sum(beginningDates);
             const endTotals = sum(endingDates);
@@ -2187,6 +2203,20 @@
             const afterTimeLoss = { years: inclusiveAdjusted.years - timeLossTotals.years, months: inclusiveAdjusted.months - timeLossTotals.months, days: inclusiveAdjusted.days - timeLossTotals.days };
             const normalized = beginningDates.length ? normalizeYMD(afterTimeLoss) : { years: 0, months: 0, days: 0 };
             return { beginTotals, endTotals, difference, inclusiveAdjusted, afterTimeLoss, timeLossTotals, timeLossApplied, lossResults, normalized, numPeriods: beginningDates.length };
+        }
+        // First pair of creditable periods that share a day, or null. Dates are YYYYMMDD
+        // strings, so string order is date order.
+        function findOverlappingPeriods(periods, pathwayType, opts) {
+            const rows = (periods || [])
+                .filter(p => p.serviceType && p.startDate && p.endDate && calculateDays(p.startDate, p.endDate) > 0
+                    && isServiceCreditable(p.serviceType, pathwayType, opts))
+                .slice().sort((x, y) => (x.startDate < y.startDate ? -1 : x.startDate > y.startDate ? 1 : 0));
+            for (let i = 1; i < rows.length; i++) {
+                for (let j = 0; j < i; j++) {
+                    if (rows[i].startDate <= rows[j].endDate) return { a: rows[j], b: rows[i] };
+                }
+            }
+            return null;
         }
         // Full computation: creditable service subtracted from the foundational PEBD.
         function computePEBD(foundationalPEBD, pathwayType, periods, timeLosses = [], opts) {

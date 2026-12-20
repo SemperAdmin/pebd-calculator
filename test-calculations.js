@@ -841,6 +841,61 @@ console.log('\n[13] Grade plausibility checks (loaded from pay-comparison.html)'
     assertEqual(order[0], 'E0', 'rank list opens at E0');
 }
 
+// ---------- 14. PEBD calculator test handoff, cases T1 to T15 ----------
+// Synthetic cases from the test handoff doc, none tied to a real Marine.
+// Policy basis per case is in the label. FMR = DoDFMR Vol 7A Ch 1, PAA = PAA 04-25.
+
+console.log('\n[14] Test handoff cases T1 to T15');
+{
+    const ENL = 'Enlisted DEP/Direct/Reenlisted/Prior Service';
+    const RMC = 'Regular Marine Corps';
+    const P = (t, s, e) => ({ serviceType: t, startDate: s, endDate: e });
+    const LOSS = (t, s, e, off) => ({ lossType: t, startDate: s, endDate: e, isOfficerTime: !!off });
+    const HANDOFF = [
+        ['T1 31st end becomes 30th (PAA 6.b step 2)', '20150601', [P(RMC, '20100101', '20131231')], [], '20110601'],
+        ['T2 28 Feb non-leap becomes 30 (PAA 6.b step 2)', '20150601', [P(RMC, '20100301', '20140228')], [], '20110601'],
+        ['T3 28 Feb of a leap year stays 28 (FMR 2.4.1.2.2)', '20250601', [P(RMC, '20200301', '20240228')], [], '20210603'],
+        ['T4 29 Feb becomes 30 (PAA 6.b step 2)', '20250601', [P(RMC, '20200301', '20240229')], [], '20210601'],
+        ['T5 adjacent periods equal one block (PAA 6.b step 4)', '20150601', [P(RMC, '20100101', '20120630'), P(RMC, '20120701', '20131231')], [], '20110601'],
+        ['T6 30-day borrow (PAA 6.b steps 5-6)', '20170305', [P(RMC, '20100101', '20100110')], [], '20170225'],
+        ['T7 lost time not made good (FMR 2.4.1.3.1 example)', '20170220', [P(RMC, '20120718', '20150810')], [LOSS('AWOL (Absence Without Leave)', '20150210', '20150316')], '20140304'],
+        ['T8 three periods, 22 years (FMR 2.4.1.2.5 example)', '20180101', [P(RMC, '19930101', '19960229'), P(RMC, '19960601', '20030526'), P(RMC, '20050801', '20170604')], [], '19960101'],
+        ['T9 DEP before 1985 counts (PAA 4 item 13)', '19840801', [P('Delayed Entry Program (Before January 1985)', '19840601', '19840731')], [], '19840601'],
+        ['T10 DEP 1985 to 1989 excluded (PAA 5 item 8)', '19870901', [P('Delayed Entry Program (Enlisted 1 Jan 1985 to 28 Nov 1989)', '19870601', '19870831')], [], '19870901'],
+        ['T11 post-1989 DEP with IDT counts (PAA 5 item 9)', '20050901', [P('Delayed Entry Program (Reserve 10 USC 12103, Post-1989, IDT Performed)', '20050601', '20050831')], [], '20050601'],
+        ['T11 post-1989 DEP without IDT excluded (PAA 5 item 9)', '20050901', [P('Delayed Entry Program (Reserve 10 USC 12103, Post-1989, No IDT)', '20050601', '20050831')], [], '20050901'],
+        ['T12 authorized excess leave not deducted (FMR Table 1-2 rule 1)', '20150601', [P(RMC, '20100101', '20131231')], [LOSS('Excess Leave (Authorized)', '20200101', '20200331')], '20110601'],
+        ['T13 officer absence marked Officer Time not deducted (PAA 5 item 12)', '20100601', [P(RMC, '20040601', '20080531')], [LOSS('Unauthorized Absence (Other)', '20150303', '20150312', true)], '20060601'],
+        ['T14 return before EOS, IRR time counts (PRIUM 50502 ex a)', '20030602', [P(RMC, '19950815', '20030531'), P('Marine Corps Reserve', '20030601', '20030601')], [], '19950815'],
+        ['T15 return after EOS, gap excluded (PRIUM 50502 ex b)', '20030831', [P(RMC, '19950815', '20030731')], [], '19950915']
+    ];
+    HANDOFF.forEach(([name, f, per, loss, exp]) => assertEqual(computePEBD(f, ENL, per, loss).calculatedPEBD, exp, name));
+
+    // Several losses in one enlistment add together (open question in the handoff).
+    assertEqual(computePEBD('20170220', ENL, [P(RMC, '20120718', '20150810')],
+        [LOSS('AWOL (Absence Without Leave)', '20150210', '20150316'), LOSS('AWOL (Absence Without Leave)', '20130401', '20130405')]).calculatedPEBD,
+        '20140309', 'two losses in one enlistment both deduct (T7 plus 5 days)');
+
+    // Overlapping creditable periods stop the calculation instead of counting shared days twice.
+    let msg = '';
+    try { computePEBD('20150601', ENL, [P(RMC, '20100101', '20121231'), P(RMC, '20120601', '20131231')], []); } catch (e) { msg = e.message; }
+    assertEqual(/20100101-20121231 and 20120601-20131231 overlap/.test(msg), true, 'overlapping creditable periods are refused with both periods named');
+    assertEqual(computePEBD('20150601', ENL, [P(RMC, '20100101', '20121231'), P('Inactive National Guard', '20120601', '20131231')], []).calculatedPEBD,
+        '20120601', 'an overlap with a non-creditable period is not refused');
+
+    // Officer pathway: a deducted loss raises the PAA 5 item 12 warning; Officer Time clears it.
+    const offWarn = (ticked) => {
+        const per = [P(RMC, '20040601', '20080531')];
+        const loss = [LOSS('Unauthorized Absence (Other)', '20150303', '20150312', ticked)];
+        const r = computePEBD('20100601', 'Officer', per, loss);
+        const tl = loss.map((t, k) => Object.assign({}, t, r.lossResults[k]));
+        return buildRecordWarnings({ calculatedPEBD: r.calculatedPEBD, pathwayType: 'Officer', periodDetails: per.map((p, k) => Object.assign({ period: k + 1, creditable: true }, p)), timeLossDetails: tl, numPeriods: r.numPeriods })
+            .some(w => /PAA 04-25 para 5 item 12/.test(w));
+    };
+    assertEqual(offWarn(false), true, 'officer loss deducted without Officer Time raises the para 5 item 12 warning');
+    assertEqual(offWarn(true), false, 'officer loss marked Officer Time raises no warning');
+}
+
 // ---------- Summary ----------
 
 console.log('\n============================');
