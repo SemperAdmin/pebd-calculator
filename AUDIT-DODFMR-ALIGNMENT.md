@@ -35,7 +35,7 @@ an unverified source.
 | Lost time not made good: 30-day basis, +1 inclusive, a loss beginning on the 31st counts | 2.4.1.3.1 | `computeLostTime` | Functioning. Reproduces the chapter's example, 0y 1m 7d and basic pay date 4 Mar 2014 (suite section 8) | 1.0 |
 | Lost time made good: compute on both bases, use the more favorable, never below the contract length | 2.4.1.3.2 | Not implemented | Gap. The app treats every loss as not made good | 0.0 |
 | Lost time does not change an officer's basic pay date | 2.4.1.4, 2.2.2 | "Officer Time?" checkbox records and does not deduct | Functioning. Depends on the user ticking the box | 0.9 |
-| Enlisted member returning from lost time: add days lost to the basic pay date | 2.4.1.4 | Not modeled as a distinct case | Gap, low impact. The same answer falls out of entering the period with its loss | 0.7 |
+| Enlisted member returning from lost time: add days lost to the basic pay date | 2.4.1.4 | `computeCreditableService` carries any loss past zero net service into `lossCarried`; `pebdFromService` adds it to the foundational PEBD | Functioning. Reproduces the chapter's example, 18 Jul 2015 to 25 Aug 2015 (suite section 8). Before this fix a loss with no prior periods was computed and dropped | 1.0 |
 | Basic pay date on Feb 29: increases begin 1 Mar in non-leap years, 29 Feb in leap years | 2.4.2 | `subtractServiceFromDate` clamps a nominal Feb 29 or 30 to the real last day of February | Partial deviation. A nominal Feb 29 in a non-leap year becomes Feb 28, one day earlier than the chapter's treatment. Nominal Feb 30 is not addressed by the chapter at all | 0.6 |
 
 ## B. Service type catalog (49 entries)

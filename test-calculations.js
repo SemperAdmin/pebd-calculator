@@ -327,6 +327,40 @@ assertEqual(r.timeLossTotals, { years: 0, months: 1, days: 7 }, 'FMR lost time 0
 assertEqual(r.normalized, { years: 2, months: 11, days: 16 }, 'FMR creditable service 2y 11m 16d');
 assertEqual(r.calculatedPEBD, '20140304', 'FMR basic pay date March 4, 2014');
 
+// DODFMR 2.4.1.4 example: enlisted 2015-07-18 with no prior service, AWOL
+// 2017-02-10 through 2017-03-16. Lost time 0y 1m 7d is added to the basic
+// pay date: new basic pay date August 25, 2015.
+r = computePEBD('20150718', ENL, [], [
+    { lossType: 'AWOL (Absence Without Leave)', startDate: '20170210', endDate: '20170316', isOfficerTime: false }
+]);
+assertEqual(r.timeLossTotals, { years: 0, months: 1, days: 7 }, 'FMR 2.4.1.4 lost time 0y 1m 7d');
+assertEqual(r.normalized, { years: 0, months: 0, days: 0 }, 'No prior service: net creditable service stays zero');
+assertEqual(r.lossCarried, { years: 0, months: 1, days: 7 }, 'No prior service: whole loss carried onto the PEBD');
+assertEqual(r.calculatedPEBD, '20150825', 'FMR 2.4.1.4 new basic pay date August 25, 2015');
+
+// Officer time with no prior service: recorded, never moves the date (2.4.1.4, 2.2.2).
+r = computePEBD('20150718', OFF, [], [
+    { lossType: 'AWOL (Absence Without Leave)', startDate: '20170210', endDate: '20170316', isOfficerTime: true }
+]);
+assertEqual(r.calculatedPEBD, '20150718', 'Officer lost time does not change the basic pay date');
+
+// Loss larger than the prior service: the remainder moves the PEBD later.
+// Prior 20100101-20100110 = 0y 0m 10d; AWOL 20120101-20120130 = 0y 1m 0d; net -0y 0m 20d.
+r = computePEBD('20110101', ENL, [
+    { serviceType: 'Regular Marine Corps', startDate: '20100101', endDate: '20100110' }
+], [
+    { lossType: 'AWOL (Absence Without Leave)', startDate: '20120101', endDate: '20120130', isOfficerTime: false }
+]);
+assertEqual(r.normalized, { years: 0, months: 0, days: 0 }, 'Loss exceeding prior service floors net service at zero');
+assertEqual(r.lossCarried, { years: 0, months: 0, days: 20 }, 'Excess loss of 20 days carried onto the PEBD');
+assertEqual(r.calculatedPEBD, '20110121', 'Excess loss moves the PEBD 20 days later');
+
+// Carry across a month end on the 30-day basis: 20150125 + 0y 1m 7d = 20150302.
+r = computePEBD('20150125', ENL, [], [
+    { lossType: 'AWOL (Absence Without Leave)', startDate: '20170210', endDate: '20170316', isOfficerTime: false }
+]);
+assertEqual(r.calculatedPEBD, '20150302', 'Added loss carries day 32 into the next month on the 30-day basis');
+
 // ---------- 9. PAA 04-25 worked example (Section 6) ----------
 console.log('\n[9] PAA 04-25 worked example');
 // DEP 1979-12-20 to 1980-03-30, Active 1980-04-01 to 1986-08-13,
