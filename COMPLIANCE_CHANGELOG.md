@@ -8,6 +8,16 @@
 - Files modified: index.html
 - Files added: semper-tokens.css, semper-tokens.json, COMPLIANCE_CHANGELOG.md
 
+## GOVERNMENT MARKINGS REMOVED (2026-12-24)
+
+This is an unofficial tool on public hosting. It is not a DoD information system and is not authorized for CUI, so it must not present itself as either. This pass reverses CR-01, CR-05 and CR-09 below, which remain as history.
+
+- Removed the DoD Notice and Consent banner text and the consent wording on the gate.
+- Removed the on-screen CUI banners and the CUI marking on the printed report, the EPAR text and the MMPB-21 email.
+- Removed `appOwner` and `cuiMarking` from `COMPLIANCE_CONFIG`.
+- Stopped writing `pebd_dod_consent` and `pebd_dod_consent_date`; both keys are deleted on load.
+- Added the unofficial-tool notice to the gate, the footer of both pages and the printed report.
+
 ## UX AUDIT REMEDIATION (2026-05-23)
 
 Two top-of-page UI patterns failed UX scrutiny and were rebuilt:
